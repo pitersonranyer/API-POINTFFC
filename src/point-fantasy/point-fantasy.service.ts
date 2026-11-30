@@ -29,6 +29,7 @@ function rankingLineupsArePublic(fimInscricao: Date, now: Date): boolean {
 }
 
 function countPlayed(preview: Awaited<ReturnType<LineupScoringService['previewCartolaLineup']>>) {
+  if (!Array.isArray(preview.substitutions) || !Array.isArray(preview.atletas)) return null;
   const replacements = new Map(preview.substitutions.map(sub => [sub.out, sub.in]));
   const slots = preview.atletas.filter(a => a.papel === 'TECNICO' || a.papel === 'TITULAR');
   if (slots.length !== 12 || slots.filter(a => a.papel === 'TECNICO').length !== 1) return null;
@@ -401,8 +402,9 @@ export class PointFantasyService {
         ...myBest(rows),
         items: selectPage(rows, row => row.entry.usuarioId).map(({ entry, total, posicao }) => {
           const item = previewByLineup.get(entry.id);
+          const played = !preview.cacheDesatualizado && item?.versaoEscalacao === entry.versao ? countPlayed(item) : null;
           return {
-            atletasQueJogaram: !preview.cacheDesatualizado && item?.versaoEscalacao === entry.versao ? countPlayed(item) : null,
+            ...(played !== null ? { atletasQueJogaram: played } : {}),
             brasaoId: participantCrest(entry.usuarioId, entry.usuario?.fantasyBrasaoId),
             posicao, escalacaoId: entry.id,
             nomePublico: entry.nomePublico, identidade: entry.identidade ? { ...entry.identidade, sequencial: entry.sequencial } : null,
