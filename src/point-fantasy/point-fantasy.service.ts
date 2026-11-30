@@ -28,6 +28,30 @@ function rankingLineupsArePublic(fimInscricao: Date, now: Date): boolean {
   return fimInscricao.getTime() <= now.getTime();
 }
 
+function countPlayed(preview: Awaited<ReturnType<LineupScoringService['previewCartolaLineup']>>) {
+  if (!Array.isArray(preview.substitutions) || !Array.isArray(preview.atletas)) return null;
+  const replacements = new Map(preview.substitutions.map(sub => [sub.out, sub.in]));
+  const slots = preview.atletas.filter(a => a.papel === 'TECNICO' || a.papel === 'TITULAR');
+  if (slots.length !== 12 || slots.filter(a => a.papel === 'TECNICO').length !== 1) return null;
+  const byId = new Map(preview.atletas.map(a => [a.catalogoAtletaId, a]));
+  const effective = new Set(slots.map(a => replacements.get(a.catalogoAtletaId) ?? a.catalogoAtletaId));
+  if (effective.size !== 12) return null;
+  let played = 0;
+  for (const id of effective) {
+    const athlete = byId.get(id);
+    if (!athlete) return null;
+    if (athlete.papel === 'TECNICO') {
+      if (athlete.partida === 'INDEFINIDA') return null;
+      if (athlete.partida !== 'NAO_INICIADA') played++;
+    } else if (athlete.entrouEmCampo === true) {
+      played++;
+    } else if (athlete.partida !== 'NAO_INICIADA' && athlete.entrouEmCampo !== false && athlete.participacaoOficial !== false) {
+      return null;
+    }
+  }
+  return played;
+}
+
 @Injectable()
 export class PointFantasyService {
   private readonly logger = new Logger(PointFantasyService.name);
@@ -208,6 +232,13 @@ export class PointFantasyService {
     const selectPage = <T>(rows: T[], owner: (row: T) => number) => ownOnly
       ? rows.filter(row => owner(row) === usuarioId)
       : rows.slice((page.page - 1) * page.limit, page.page * page.limit);
+    const myBest = (rows: { entry: { usuarioId: number; id: number }; posicao: number | null }[]) => {
+      if (usuarioId === undefined || ownOnly) return {};
+      const index = rows.findIndex(row => row.entry.usuarioId === usuarioId && row.posicao !== null);
+      if (index < 0) return {};
+      const { entry, posicao } = rows[index];
+      return { minhaMelhorPosicao: { escalacaoId: entry.id, posicao, pagina: Math.floor(index / page.limit) + 1 } };
+    };
     // Official market cache is the round reference; stored max(round) is not.
     // A market outage must not change the existing live/validated-result path.
     let reference: Awaited<ReturnType<CartolaService['getMarketStatus']>> | null = null;
@@ -281,7 +312,7 @@ export class PointFantasyService {
         const estadoPontuacao = motivoPendencia ? 'PENDENTE' as const
           : !reference?.stale && (correctionWindowClosed || validated) ? 'DEFINITIVO' as const : 'PROVISORIO' as const;
         return { response: { competicaoId: id, detalhesPublicosLiberados: true, estadoPontuacao,
-          ...(motivoPendencia ? { motivoPendencia } : {}),
+          ...(motivoPendencia ? { motivoPendencia } : myBest(rows)),
           ...(reference?.stale ? { cacheDesatualizado: true } : {}),
           items: selectPage(rows, row => row.entry.usuarioId).map(({ entry, total, posicao }) => ({
             brasaoId: participantCrest(entry.usuarioId, entry.usuario?.fantasyBrasaoId),
@@ -302,6 +333,7 @@ export class PointFantasyService {
           && !!round.hashConteudoAtual;
         const complete = validationCurrent && rows.length > 0 && rows.every(row => row.total !== null);
         return { response: { competicaoId: id, detalhesPublicosLiberados: true, estadoPontuacao: complete ? 'DEFINITIVO' as const : 'PENDENTE' as const,
+          ...(complete ? myBest(rows) : {}),
           items: selectPage(rows, row => row.entry.usuarioId).map(({ entry, total, posicao }) => ({
             brasaoId: participantCrest(entry.usuarioId, entry.usuario?.fantasyBrasaoId), posicao: complete ? posicao : null, escalacaoId: entry.id, nomePublico: entry.nomePublico,
             identidade: entry.identidade ? { ...entry.identidade, sequencial: entry.sequencial } : null,
@@ -367,13 +399,19 @@ export class PointFantasyService {
       }
       return { competicaoId: id, detalhesPublicosLiberados: true, estadoPontuacao,
         ...(parciaisDisponiveis ? { parciaisDisponiveis } : {}),
-        items: selectPage(rows, row => row.entry.usuarioId).map(({ entry, total, posicao }) => ({
-          brasaoId: participantCrest(entry.usuarioId, entry.usuario?.fantasyBrasaoId),
-          posicao, escalacaoId: entry.id,
-          nomePublico: entry.nomePublico, identidade: entry.identidade ? { ...entry.identidade, sequencial: entry.sequencial } : null,
-          capitaoNome: entry.capitao?.apelido ?? null, formacao: entry.formacao, pontuacao: total,
-          meuTime: usuarioId !== undefined && entry.usuarioId === usuarioId,
-        })),
+        ...myBest(rows),
+        items: selectPage(rows, row => row.entry.usuarioId).map(({ entry, total, posicao }) => {
+          const item = previewByLineup.get(entry.id);
+          const played = !preview.cacheDesatualizado && item?.versaoEscalacao === entry.versao ? countPlayed(item) : null;
+          return {
+            ...(played !== null ? { atletasQueJogaram: played } : {}),
+            brasaoId: participantCrest(entry.usuarioId, entry.usuario?.fantasyBrasaoId),
+            posicao, escalacaoId: entry.id,
+            nomePublico: entry.nomePublico, identidade: entry.identidade ? { ...entry.identidade, sequencial: entry.sequencial } : null,
+            capitaoNome: entry.capitao?.apelido ?? null, formacao: entry.formacao, pontuacao: total,
+            meuTime: usuarioId !== undefined && entry.usuarioId === usuarioId,
+          };
+        }),
         total: context.total, page: page.page, limit: page.limit, cacheDesatualizado: preview.cacheDesatualizado };
     } catch (error) {
       if (!(error instanceof HttpException)) throw error;
