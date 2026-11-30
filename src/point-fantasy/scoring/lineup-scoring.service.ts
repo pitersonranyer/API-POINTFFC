@@ -159,7 +159,7 @@ export class LineupScoringService {
         pontuacaoCartola: typeof supplied?.pontuacao === 'number' ? String(supplied.pontuacao) : null,
         scouts: supplied?.scout && typeof supplied.scout === 'object' && !Array.isArray(supplied.scout)
           ? { ...supplied.scout } : null,
-        entrouEmCampo: played ?? null, partida: !match ? 'INDEFINIDA' as const : ended ? 'ENCERRADA' as const
+        participacaoOficial: rawParticipation ?? null, entrouEmCampo: played ?? null, partida: !match ? 'INDEFINIDA' as const : ended ? 'ENCERRADA' as const
           : matchStartState(match, Date.now()), stale: scored.stale || matches.stale };
     });
     const players = individual.map(row => ({ id: row.catalogoAtletaId,
