@@ -1,3 +1,4 @@
+import { isCartolaCatalog } from '../cartola-catalog.guard';
 import { participantCrest } from '../participant-crest';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -230,7 +231,7 @@ export class LineupService {
       ]);
       const identity = await tx.fantasyTimeIdentidade.findUnique({ where: { usuarioId_competicaoId: { usuarioId, competicaoId } } });
       const legados = await tx.fantasyEscalacao.count({ where: { ...where, identidadeId: null } });
-      const results = items.length ? await readResultSummaries(tx, competition) : null;
+      const results = items.length && await isCartolaCatalog(tx, competition.catalogoId) ? await readResultSummaries(tx, competition) : null;
       return { identidade: identity ? this.identityResponse(identity) : null,
         estadoIdentidade: identity ? 'DEFINIDA' : legados ? 'LEGADO' : 'NOVO', rascunhosLegados: legados,
         items: items.map(item => ({ ...this.response(item),
@@ -247,8 +248,8 @@ export class LineupService {
         } }, include });
       if (!lineup) throw new NotFoundException('Escalacao nao encontrada');
       const competition = await this.competition(tx, lineup.competicaoId);
-      const context = await readResultSummaries(tx, competition);
-      const resultado = await readResultDetail(tx, competition, lineup, context);
+      const resultado = await isCartolaCatalog(tx, competition.catalogoId)
+        ? await readResultDetail(tx, competition, lineup, await readResultSummaries(tx, competition)) : undefined;
       return { ...this.response(lineup), ...(resultado ? { resultado } : {}) };
     });
   }
