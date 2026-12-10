@@ -1,3 +1,4 @@
+import { assertCartolaCatalog } from '../cartola-catalog.guard';
 import { Prisma } from '@prisma/client';
 import { HttpException, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { CartolaService } from '../../cartola/cartola.service';
@@ -51,6 +52,7 @@ export class LineupScoringService {
         include: { catalogo: true, partidas: { orderBy: { id: 'asc' } } },
       });
       if (!competition) throw new NotFoundException('Competicao Fantasy nao encontrada');
+      await assertCartolaCatalog(tx, competition.catalogoId);
       assertScoringCompetition(competition, new Date(), false);
       const lineups = await tx.fantasyEscalacao.findMany({
         where: { competicaoId, status: 'INSCRITA', confirmadaEm: { not: null } },
@@ -176,6 +178,7 @@ export class LineupScoringService {
 
   private async calculate(tx: Prisma.TransactionClient, competicaoId: number, preview = false) {
     const competition = await tx.fantasyCompeticao.findUniqueOrThrow({ where: { id: competicaoId }, include });
+    await assertCartolaCatalog(tx, competition.catalogoId);
     assertScoringCompetition(competition, new Date(), !preview);
     const round = await tx.fantasyApuracaoRodada.findUniqueOrThrow({ where: {
       temporada_rodada: { temporada: competition.temporada, rodada: competition.rodada },

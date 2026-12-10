@@ -1,3 +1,4 @@
+import { assertCartolaCatalog } from './cartola-catalog.guard';
 import { participantCrest } from './participant-crest';
 import { BadGatewayException, BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -186,6 +187,7 @@ export class PointFantasyService {
     }
     return this.atomic(async tx => {
       const catalog = await this.catalog(dto.catalogoId, tx);
+      await assertCartolaCatalog(tx, catalog.id);
       const references = catalog.referencias as unknown as CatalogReferences;
       const matches = dto.partidaIds.map(id => references.partidas.find(m => m.partidaIdExterno === id));
       if (!matches.length || matches.some(m => !m) || new Set(dto.partidaIds).size !== dto.partidaIds.length) {
@@ -248,6 +250,7 @@ export class PointFantasyService {
     // is fetched above; live provider calls run after this transaction.
     const context = await this.prisma.$transaction(async tx => {
       const competition = await this.competition(id, tx);
+      await assertCartolaCatalog(tx, competition.catalogoId);
       const now = new Date();
       const where = { competicaoId: id, status: 'INSCRITA' };
 
@@ -433,6 +436,7 @@ export class PointFantasyService {
       const competition = await tx.fantasyCompeticao.findFirst({ where: { id, status: 'PUBLICADA' },
         include: { catalogo: true, partidas: true } });
       if (!competition) throw new NotFoundException('Competicao Fantasy nao encontrada');
+      await assertCartolaCatalog(tx, competition.catalogoId);
       if (!rankingLineupsArePublic(competition.fimInscricao, new Date())) {
         throw new NotFoundException('Escalacao inscrita nao encontrada');
       }
@@ -495,6 +499,7 @@ export class PointFantasyService {
   async publish(id: number) {
     return this.atomic(async tx => {
       const competition = await this.competition(id, tx, true);
+      await assertCartolaCatalog(tx, competition.catalogoId);
       if (competition.status === 'PUBLICADA') return competition;
       const catalog = await this.catalog(competition.catalogoId, tx);
       if (catalog.status !== 'CONGELADO' || !competition.partidas.length || competition.fimInscricao <= new Date()
@@ -511,6 +516,7 @@ export class PointFantasyService {
       if (admin?.tipoUsuario !== 'PLATFORM_ADMIN' || admin.status !== 'ATIVO') throw new ForbiddenException('Administrador ativo obrigatorio');
       await tx.$queryRaw`SELECT ID FROM FANTASY_COMPETICAO WHERE ID=${id} FOR UPDATE`;
       const c = await tx.fantasyCompeticao.findUniqueOrThrow({ where: { id }, include: { catalogo: true, partidas: true, fechamentoAuditoria: true } });
+      await assertCartolaCatalog(tx, c.catalogoId);
       if (c.temporada !== dto.temporada || c.rodada !== dto.rodada) throw new ConflictException('Identidade da competicao divergente');
       const audit = c.fechamentoAuditoria?.dados as Prisma.JsonObject | undefined;
       if (c.fechamentoDefinitivoEm) {
