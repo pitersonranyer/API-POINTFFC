@@ -18,6 +18,11 @@ describe('automatic bootstrap DELIMITER compatibility', () => {
       $queryRawUnsafe: jest.fn(async (sql: string) => {
         if (sql.includes('GET_LOCK')) return [{ acquired: 1 }];
         if (sql.includes('RELEASE_LOCK')) return [{ released: 1 }];
+        if (sql.includes("TABLE_NAME='FANTASY_MERCADO_NACIONAL'")) {
+          if (sql.includes('information_schema.TABLES')) return [{kind:'BASE TABLE',engine:'InnoDB'}];
+          if (sql.includes('information_schema.COLUMNS')) return Object.entries({id:'int unsigned',temporada:'smallint unsigned',rodada:'tinyint unsigned',capturadoEm:'datetime(3)',hash:'char(64)',dados:'json',criadoEm:'datetime(3)'}).map(([name,type])=>({name,type,nullable:'NO',extra:name==='id'?'auto_increment':'',defaultValue:name==='criadoEm'?'CURRENT_TIMESTAMP(3)':null}));
+          if (sql.includes('information_schema.STATISTICS')) return Object.entries({PRIMARY:['id'],FMN_ESCOPO_HASH_key:['temporada','rodada','hash'],FMN_MERCADO_idx:['temporada','rodada','capturadoEm','id']}).flatMap(([name,cols])=>cols.map((col,i)=>({name,col,nonUnique:name==='FMN_MERCADO_idx'?1:0,seq:i+1,prefix:null})));
+        }
         if (sql.includes('information_schema.TABLES')) return [{ n: 1 }];
         if (sql.includes('FROM _prisma_migrations')) return history;
         if (sql.startsWith('SELECT COUNT')) return [{ n: nonempty ? 1 : 0 }];
@@ -41,7 +46,7 @@ describe('automatic bootstrap DELIMITER compatibility', () => {
       'artifact_validation', 'client_connection', 'lock_acquire', 'migration_history',
       'temporary_schema', 'cli_through_0029', 'migration_boundary', 'observation_guard',
       'migration_0030_history_start', 'cli_transport_0030', 'migration_0030_verify',
-      'migration_0030_history_complete', 'cli_post_0030', 'lock_release',
+      'migration_0030_history_complete', 'national_market_preflight', 'cli_post_0030', 'national_market_verify', 'lock_release',
     ]);
     expect(events.every(e => e.duration_ms >= 0)).toBe(true);
   });
