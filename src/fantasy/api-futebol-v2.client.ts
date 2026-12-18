@@ -32,6 +32,13 @@ export class ApiFutebolV2Client {
     return this.get(0, '', `/campeonatos/${id}/rodadas/${numero}?${query}`);
   }
 
+  // Market acquisition shares the existing quota queue and backoff. Preserve the full
+  // envelope, including pagination, without changing the existing agenda contract.
+  mercadoPagina(temporada: number, pagina: number, rodada?: number) {
+    const path = rodada === undefined ? '/atletas/estatisticas' : '/rodadas/' + rodada + '/disponibilidade';
+    return this.request('/campeonatos/1' + path + '?temporada=' + temporada + '&pagina=' + pagina, 0, '', true);
+  }
+
   private setting(name: string, fallback: number): number {
     const value = Number(this.config.get(name) ?? fallback);
     return Number.isFinite(value) && value > 0 ? value : fallback;
@@ -67,7 +74,7 @@ export class ApiFutebolV2Client {
     return this.setting('API_FUTEBOL_V2_TTL_PRE_MS', 300000);
   }
 
-  private async request(path: string, id: number, suffix: string): Promise<Registro> {
+  private async request(path: string, id: number, suffix: string, envelope = false): Promise<Registro> {
     const key = this.config.get<string>('API_FUTEBOL_V2_KEY')?.trim();
     if (!key) throw new ServiceUnavailableException('Serviço de partidas não configurado');
     const previous = this.queue;
@@ -101,6 +108,7 @@ export class ApiFutebolV2Client {
         const metadataReset = typeof quota.reseta_em === 'number' ? quota.reseta_em * 1000 : 0;
         this.blockedUntil = Math.max(this.blockedUntil, metadataReset > Date.now() ? metadataReset : Date.now() + 60000);
       }
+      if (envelope) return body;
       if (id === 0) return Array.isArray(body.data) ? { itens: body.data } : registro(body.data);
       const data = registro(body.data);
       if (data.id !== id) throw new BadGatewayException('Identidade da partida divergente');
@@ -118,3 +126,4 @@ export class ApiFutebolV2Client {
     } finally { clearTimeout(timer); release(); }
   }
 }
+
