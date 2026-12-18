@@ -1195,3 +1195,18 @@ model FantasyInscricaoOperacao {
   @@unique([id, usuarioId, competicaoId], map: "FIO_OWNER_key")
   @@map("FANTASY_INSCRICAO_OPERACAO")
 }
+
+// Shared market snapshots owned by the API migration history; legacy catalogues are untouched.
+model FantasyMercadoNacional {
+  id Int @id @default(autoincrement()) @db.UnsignedInt
+  temporada Int @db.UnsignedSmallInt
+  rodada Int @db.UnsignedTinyInt
+  capturadoEm DateTime @db.DateTime(3)
+  hash String @db.Char(64)
+  dados Json
+  criadoEm DateTime @default(now()) @db.DateTime(3)
+
+  @@unique([temporada, rodada, hash], map: "FMN_ESCOPO_HASH_key")
+  @@index([temporada, rodada, capturadoEm, id], map: "FMN_MERCADO_idx")
+  @@map("FANTASY_MERCADO_NACIONAL")
+}

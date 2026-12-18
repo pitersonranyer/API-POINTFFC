@@ -6,6 +6,7 @@ const { createHash, randomUUID } = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 const { PrismaClient } = require('@prisma/client');
 const { diagnostics } = require('./bootstrap-diagnostics.cjs');
+const { verifyMarketTable } = require('./verify-national-market.cjs');
 const migration = '0030_point_fantasy_writer_admission';
 const expectedHash = '57b2cb49a10f6a33e6673196fed5986fee120431f3aebeb93f26b57b4d936bb8';
 const lockName = 'point_ffc_bootstrap_migrations';
@@ -122,7 +123,9 @@ async function deploy({ db, run, root = path.resolve(__dirname, '..'), makeRestr
             throw error;
           }
         }
+        await log.step('national_market_preflight', () => verifyMarketTable(db, false));
         prisma('cli_post_0030', ['migrate', 'deploy', '--schema', schema]);
+        await log.step('national_market_verify', () => verifyMarketTable(db, true));
       } catch (error) {
         log.fail(error);
         throw error;
