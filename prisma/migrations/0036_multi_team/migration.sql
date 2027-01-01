@@ -1,0 +1,56 @@
+-- Preserve every legacy key, including league owners and historical standings.
+CREATE TABLE FFC_PLANO (
+ codigo VARCHAR(24) PRIMARY KEY,
+ limite SMALLINT UNSIGNED NOT NULL CHECK(limite > 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+INSERT INTO FFC_PLANO(codigo,limite) VALUES ('FREE',5);
+
+CREATE TABLE FFC_CONTA (
+ usuario INT UNSIGNED PRIMARY KEY,
+ plano VARCHAR(24) NOT NULL DEFAULT 'FREE',
+ ativo INT UNSIGNED NULL,
+ FOREIGN KEY (plano) REFERENCES FFC_PLANO(codigo)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Additive cutover. No old table, competition, balance or entry is deleted.
+CREATE TABLE FFC_EQUIPE (
+ timeId INT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
+ conta INT UNSIGNED NOT NULL, nome VARCHAR(32) NOT NULL, escudo TINYINT UNSIGNED NOT NULL,
+ patrimonio INT UNSIGNED NOT NULL DEFAULT 10000, criado DATETIME(3) DEFAULT CURRENT_TIMESTAMP(3),
+ arquivado TINYINT UNSIGNED NOT NULL DEFAULT 0,
+ UNIQUE KEY FFC_DONO_TIME(conta,timeId),
+ FOREIGN KEY(conta) REFERENCES FFC_CONTA(usuario)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE FFC_ONZE (
+ rodada INT UNSIGNED NOT NULL, timeId INT UNSIGNED NOT NULL, formacao VARCHAR(8) NOT NULL,
+ atletas JSON NOT NULL, capitao INT UNSIGNED NOT NULL, custo INT UNSIGNED NOT NULL,
+ pontos INT NOT NULL DEFAULT 0, variacao INT NOT NULL DEFAULT 0,
+ PRIMARY KEY(rodada,timeId), FOREIGN KEY(rodada) REFERENCES FFC_RODADA(id),
+ FOREIGN KEY(timeId) REFERENCES FFC_EQUIPE(timeId)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE FFC_DISPUTA (
+ id CHAR(36) PRIMARY KEY, rodada INT UNSIGNED NOT NULL, tipo VARCHAR(12) NOT NULL,
+ nome VARCHAR(40) NOT NULL, codigo CHAR(12) UNIQUE, donoTime INT UNSIGNED,
+ FOREIGN KEY(rodada) REFERENCES FFC_RODADA(id), FOREIGN KEY(donoTime) REFERENCES FFC_EQUIPE(timeId)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE FFC_MEMBRO (
+ liga CHAR(36) NOT NULL, rodada INT UNSIGNED NOT NULL, timeId INT UNSIGNED NOT NULL,
+ PRIMARY KEY(liga,rodada,timeId), INDEX FFC_MEMBRO_TIME(timeId,rodada),
+ FOREIGN KEY(liga) REFERENCES FFC_DISPUTA(id),
+ FOREIGN KEY(rodada,timeId) REFERENCES FFC_ONZE(rodada,timeId)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+START TRANSACTION;
+INSERT INTO FFC_CONTA(usuario,ativo) SELECT usuario,usuario FROM FFC_TIME;
+INSERT INTO FFC_EQUIPE(timeId,conta,nome,escudo,patrimonio,criado)
+ SELECT usuario,usuario,nome,escudo,patrimonio,criado FROM FFC_TIME;
+INSERT INTO FFC_ONZE(rodada,timeId,formacao,atletas,capitao,custo,pontos,variacao)
+ SELECT rodada,usuario,formacao,atletas,capitao,custo,pontos,variacao FROM FFC_ESCALACAO;
+INSERT INTO FFC_DISPUTA(id,rodada,tipo,nome,codigo,donoTime)
+ SELECT id,rodada,tipo,nome,codigo,dono FROM FFC_LIGA;
+INSERT INTO FFC_MEMBRO(liga,rodada,timeId)
+ SELECT liga,rodada,usuario FROM FFC_INSCRICAO;
+COMMIT;
